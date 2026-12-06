@@ -1,0 +1,19 @@
+# Xcode
+build/
+DerivedData/
+*.xcresult
+xcuserdata/
+*.xcuserstate
+.swiftpm/
+.build/
+
+# macOS
+.DS_Store
+
+# Secrets (never commit API keys)
+.env
+*.key
+
+# Private project configuration (kept local)
+project.yml
+SpeakingCoach.xcodeproj/
