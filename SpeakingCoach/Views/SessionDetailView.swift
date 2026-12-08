@@ -15,7 +15,7 @@ struct SessionDetailView: View {
     }
 
     enum Tab: String, CaseIterable, Identifiable {
-        case video = "Video", audio = "Audio", transcript = "Transcript", analysis = "Analysis"
+        case video = "Video", audio = "Audio", both = "Both", transcript = "Transcript", analysis = "Analysis"
         var id: String { rawValue }
     }
 
@@ -29,7 +29,8 @@ struct SessionDetailView: View {
                 .pickerStyle(.segmented)
 
                 switch tab {
-                case .video: MutedVideoView(url: session.videoURL)
+                case .video: VideoView(url: session.videoURL, muted: true)
+                case .both: VideoView(url: session.videoURL, muted: false)
                 case .audio: AudioOnlyView(url: session.audioURL, ready: FileManager.default.fileExists(atPath: session.audioURL.path))
                 case .transcript: TranscriptSection(session: session)
                 case .analysis: AnalysisSection(session: session)
@@ -71,8 +72,16 @@ struct SessionDetailView: View {
         HStack(alignment: .top, spacing: 14) {
             ScoreBadge(score: session.analysis?.scores.overall, size: 58)
             VStack(alignment: .leading, spacing: 4) {
-                TextField("Topic", text: $session.topic, axis: .vertical)
+                TextField(session.analysis?.suggestedTitle ?? "Title", text: $session.title, axis: .vertical)
                     .font(.title3.weight(.semibold))
+                if !session.topic.isEmpty {
+                    TextField("Topic", text: $session.topic, axis: .vertical)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if session.title.isEmpty, let suggestion = session.analysis?.suggestedTitle {
+                    Button("Use suggested title", systemImage: "wand.and.stars") { session.title = suggestion }
+                        .font(.caption).buttonStyle(.bordered).controlSize(.small)
+                }
                 Text("\(formatTime(session.durationSec)) · \(timingVerdict)")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -89,8 +98,10 @@ struct SessionDetailView: View {
 
 // MARK: - Players
 
-struct MutedVideoView: View {
+/// Plays the recording muted (body language only) or with sound (what the audience gets).
+struct VideoView: View {
     let url: URL
+    let muted: Bool
     @State private var player: AVPlayer?
 
     var body: some View {
@@ -100,13 +111,15 @@ struct MutedVideoView: View {
                 .frame(maxHeight: 520)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .frame(maxWidth: .infinity)
-            Label("Sound is off so you can focus on posture, gestures, eye contact and facial expression.",
-                  systemImage: "speaker.slash")
+            Label(muted ? "Sound is off so you can focus on posture, gestures, eye contact and facial expression."
+                        : "Video with sound: the full experience your audience gets.",
+                  systemImage: muted ? "speaker.slash" : "speaker.wave.2")
                 .font(.footnote).foregroundStyle(.secondary)
         }
+        .id(muted) // a fresh player when switching between the muted and sound tabs
         .onAppear {
             let p = AVPlayer(url: url)
-            p.isMuted = true
+            p.isMuted = muted
             player = p
         }
         .onDisappear { player?.pause() }

@@ -4,6 +4,7 @@ import SwiftData
 struct RecordView: View {
     @Environment(\.modelContext) private var context
     @StateObject private var recorder = Recorder()
+    @State private var title = ""
     @State private var topic = ""
     @State private var savedSession: Session?
     @State private var saveError: String?
@@ -44,10 +45,9 @@ struct RecordView: View {
                     .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(.white)
                     .shadow(radius: 4)
-                Text(recorder.isRecording ? "Aim for \(Int(minMinutes))–\(Int(maxMinutes)) minutes"
-                                          : "Tap to start your daily speech")
+                Text(statusLine)
                     .font(.subheadline).foregroundStyle(.white.opacity(0.85)).shadow(radius: 3)
-                recordButton.padding(.bottom, 24)
+                controls.padding(.bottom, 24)
             }
             .padding(.horizontal)
         }
@@ -60,11 +60,12 @@ struct RecordView: View {
         .onDisappear { if !recorder.isRecording { recorder.stopPreview() } }
         .onAppear {
             recorder.onFinish = { url in
-                let t = topic
+                let t = topic, ti = title
                 Task {
                     do {
-                        savedSession = try await Processor.saveRecording(tempURL: url, topic: t, context: context)
+                        savedSession = try await Processor.saveRecording(tempURL: url, title: ti, topic: t, context: context)
                         topic = ""
+                        title = ""
                     } catch { saveError = error.localizedDescription }
                 }
             }
@@ -82,7 +83,24 @@ struct RecordView: View {
         }
     }
 
+    private var statusLine: String {
+        if recorder.isPaused { return "Paused: tap ▶ to continue, ■ to finish" }
+        if recorder.isRecording { return "Aim for \(Int(minMinutes))–\(Int(maxMinutes)) minutes" }
+        return "Tap to start your daily speech"
+    }
+
     private var topBar: some View {
+        VStack(spacing: 8) {
+            TextField("Title of your speech", text: $title)
+                .font(.headline)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            topicRow
+        }
+        .padding(.top, 8)
+    }
+
+    private var topicRow: some View {
         HStack(spacing: 8) {
             TextField("Today's topic", text: $topic, axis: .vertical)
                 .lineLimit(1...2)
@@ -99,7 +117,27 @@ struct RecordView: View {
             .disabled(recorder.isRecording)
             .accessibilityLabel("Suggest a topic")
         }
-        .padding(.top, 8)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 36) {
+            pauseButton.opacity(recorder.isRecording ? 1 : 0)
+            recordButton
+            Color.clear.frame(width: 56, height: 56) // keeps the record button centred
+        }
+    }
+
+    private var pauseButton: some View {
+        Button {
+            recorder.isPaused ? recorder.resume() : recorder.pause()
+        } label: {
+            Image(systemName: recorder.isPaused ? "play.fill" : "pause.fill")
+                .font(.title2).foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .disabled(!recorder.isRecording)
+        .accessibilityLabel(recorder.isPaused ? "Resume recording" : "Pause recording")
     }
 
     private var recordButton: some View {

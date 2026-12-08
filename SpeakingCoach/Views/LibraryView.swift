@@ -43,8 +43,11 @@ struct SessionRow: View {
         HStack(spacing: 12) {
             ScoreBadge(score: session.analysis?.scores.overall)
             VStack(alignment: .leading, spacing: 3) {
-                Text(session.topic.isEmpty ? "Untitled speech" : session.topic)
+                Text(session.displayTitle)
                     .font(.headline).lineLimit(2)
+                if !session.title.isEmpty, !session.topic.isEmpty, session.topic != session.title {
+                    Text(session.topic).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
                 HStack(spacing: 10) {
                     Text(session.createdAt, format: .dateTime.day().month().year())
                     Text(formatTime(session.durationSec))

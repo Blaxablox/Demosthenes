@@ -8,10 +8,12 @@ final class Recorder: NSObject, ObservableObject, AVCaptureFileOutputRecordingDe
     private let queue = DispatchQueue(label: "speakingcoach.recorder")
     private var configured = false
     private var timer: Timer?
-    private var startDate: Date?
+    private var segmentStart: Date?        // start of the current un-paused stretch
+    private var accumulated: TimeInterval = 0
 
     @Published var authorized: Bool?
     @Published var isRecording = false
+    @Published var isPaused = false
     @Published var elapsed: TimeInterval = 0
     @Published var errorMessage: String?
 
@@ -63,14 +65,33 @@ final class Recorder: NSObject, ObservableObject, AVCaptureFileOutputRecordingDe
             }
             self.output.startRecording(to: url, recordingDelegate: self)
         }
-        startDate = .now
+        segmentStart = .now
+        accumulated = 0
         elapsed = 0
+        isPaused = false
         isRecording = true
         UIApplication.shared.isIdleTimerDisabled = true
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            guard let self, let s = self.startDate else { return }
-            self.elapsed = Date.now.timeIntervalSince(s)
+            guard let self, let s = self.segmentStart else { return }
+            self.elapsed = self.accumulated + Date.now.timeIntervalSince(s)
         }
+    }
+
+    /// Pauses the recording; the paused stretch is left out of the saved video.
+    func pause() {
+        guard isRecording, !isPaused else { return }
+        queue.async { if self.output.isRecording { self.output.pauseRecording() } }
+        if let s = segmentStart { accumulated += Date.now.timeIntervalSince(s) }
+        segmentStart = nil
+        elapsed = accumulated
+        isPaused = true
+    }
+
+    func resume() {
+        guard isRecording, isPaused else { return }
+        queue.async { if self.output.isRecordingPaused { self.output.resumeRecording() } }
+        segmentStart = .now
+        isPaused = false
     }
 
     func stop() {
@@ -78,6 +99,8 @@ final class Recorder: NSObject, ObservableObject, AVCaptureFileOutputRecordingDe
         timer?.invalidate()
         timer = nil
         isRecording = false
+        isPaused = false
+        segmentStart = nil
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -90,6 +113,7 @@ final class Recorder: NSObject, ObservableObject, AVCaptureFileOutputRecordingDe
         }
         DispatchQueue.main.async {
             self.isRecording = false
+            self.isPaused = false
             self.timer?.invalidate()
             if ok { self.onFinish?(url) } else { self.errorMessage = error?.localizedDescription ?? "Recording failed." }
         }

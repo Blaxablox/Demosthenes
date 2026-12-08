@@ -128,6 +128,11 @@ struct MetricsGrid: View {
             tile("\(metrics.repetitionCount)", "repeats", hint: "e.g. “I I”")
             tile(String(format: "%.2f", metrics.lexicalDiversity), "vocabulary", hint: "variety, 0–1")
             tile(String(format: "%.0f", metrics.avgSentenceLength), "words / sentence", hint: "\(metrics.wordCount) words")
+            if let v = metrics.voice {
+                tile(String(format: "%.1f", v.pitchVariationSemitones), "pitch variety", hint: "semitones; <2 monotone")
+                tile("\(Int((v.fadingEndingsRatio * 100).rounded()))%", "fading endings", hint: "last word drops")
+                tile("\(Int((v.risingEndingsRatio * 100).rounded()))%", "rising endings", hint: "statements that uptalk")
+            }
         }
     }
 
@@ -154,6 +159,41 @@ struct AnalysisSection: View {
             if let a = session.analysis {
                 Text(a.overallSummary).font(.body)
                 ScoresView(scores: a.scores)
+
+                if let c = a.clarity {
+                    card("Clarity: does the point come across?", systemImage: "scope", score: a.scores.clarity) {
+                        Text(c.verdict).font(.subheadline)
+                        labeled("What a listener takes away", c.takeaway)
+                        ForEach(c.unclearPassages, id: \.self) { PassageView(p: $0, tint: .blue) }
+                        tips(c.tips)
+                    }
+                }
+                if let e = a.engagement {
+                    card("Engagement: does the story hold attention?", systemImage: "sparkles", score: a.scores.engagement) {
+                        Text(e.assessment).font(.subheadline)
+                        labeled("Opening hook", e.hook)
+                        if !e.strongMoments.isEmpty {
+                            Text("Strongest moments").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            ForEach(e.strongMoments, id: \.self) { Label($0, systemImage: "star").font(.subheadline) }
+                        }
+                        ForEach(e.flatPassages, id: \.self) { PassageView(p: $0, tint: .orange) }
+                        tips(e.tips)
+                    }
+                }
+                if let c = a.confidence {
+                    card("Confidence: wording, voice and presence", systemImage: "bolt.heart", score: a.scores.confidence) {
+                        Text(c.assessment).font(.subheadline)
+                        if !c.wording.isEmpty {
+                            Text("Wording: say it like you mean it").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            ForEach(c.wording, id: \.self) { PassageView(p: $0, tint: .green) }
+                        }
+                        labeled("Voice", c.voice)
+                        if let v = session.metrics?.voice { VoiceStrip(voice: v) }
+                        tips(c.voiceTips)
+                        labeled("Presence", c.presence)
+                        tips(c.tips)
+                    }
+                }
 
                 card("Storyline", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
                     labeled("Main message", a.storyline.mainMessage)
@@ -211,10 +251,26 @@ struct AnalysisSection: View {
         }
     }
 
-    private func card<Content: View>(_ title: String, systemImage: String,
+    @ViewBuilder
+    private func tips(_ items: [String]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(items, id: \.self) { Label($0, systemImage: "lightbulb").font(.subheadline) }
+            }
+        }
+    }
+
+    private func card<Content: View>(_ title: String, systemImage: String, score: Int? = nil,
                                      @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: systemImage).font(.headline)
+            HStack(alignment: .firstTextBaseline) {
+                Label(title, systemImage: systemImage).font(.headline)
+                Spacer()
+                if let score {
+                    Text("\(score)/10").font(.subheadline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(Color.coachAccent)
+                }
+            }
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -237,11 +293,39 @@ struct PassageView: View {
     }
 }
 
+/// Pitch variety per 20 s window: low bars are monotone stretches.
+struct VoiceStrip: View {
+    let voice: VoiceMetrics
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Pitch variety over time").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(Array(voice.segments.enumerated()), id: \.offset) { _, s in
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(s.pitchVariationSemitones < 2 ? Color.orange : Color.green)
+                        .frame(height: max(4, min(s.pitchVariationSemitones, 6) / 6 * 44))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 44, alignment: .bottom)
+            HStack {
+                Text("0:00"); Spacer()
+                Text(formatTime(voice.segments.last?.end ?? 0))
+            }
+            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            Text("Orange = flat (under 2 semitones of variety)").font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct ScoresView: View {
     let scores: SpeechAnalysis.Scores
 
     var body: some View {
-        let rows: [(String, Int)] = [("Structure", scores.structure), ("Clarity", scores.clarity),
+        let focus: [(String, Int)] = [("Clarity", scores.clarity)]
+            + (scores.engagement.map { [("Engagement", $0)] } ?? [])
+            + (scores.confidence.map { [("Confidence", $0)] } ?? [])
+        let rows: [(String, Int)] = focus + [("Structure", scores.structure),
                                      ("Conciseness", scores.conciseness), ("Language", scores.language),
                                      ("Opening", scores.opening), ("Closing", scores.closing),
                                      ("Delivery", scores.delivery)]

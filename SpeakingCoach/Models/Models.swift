@@ -46,6 +46,24 @@ struct SpeechMetrics: Codable {
     var repetitionCount: Int
     var lexicalDiversity: Double    // moving-average type/token ratio, 0...1
     var avgSentenceLength: Double
+    var voice: VoiceMetrics? = nil  // pitch / loudness, measured from the audio
+}
+
+/// How the voice is used, measured from the audio (no AI involved).
+struct VoiceMetrics: Codable {
+    struct Segment: Codable {
+        var start: Double
+        var end: Double
+        var pitchVariationSemitones: Double
+        var relativeLoudnessDb: Double   // vs. the whole speech
+    }
+    var medianPitchHz: Double
+    var pitchVariationSemitones: Double  // std dev; < 2 sounds monotone, 3–5 lively
+    var loudnessVariationDb: Double      // std dev of speech loudness
+    var sentenceCount: Int
+    var fadingEndingsRatio: Double       // share of sentences whose last word drops ≥ 6 dB
+    var risingEndingsRatio: Double       // share of statements ending in an upward pitch ("uptalk")
+    var segments: [Segment]              // ~20 s windows
 }
 
 // MARK: - AI analysis (Claude, structured output)
@@ -60,6 +78,8 @@ struct SpeechAnalysis: Codable {
         var closing: Int
         var delivery: Int
         var overall: Int
+        var engagement: Int? = nil   // optional: older evaluations don't have these
+        var confidence: Int? = nil
     }
     struct Storyline: Codable {
         var mainMessage: String
@@ -80,6 +100,30 @@ struct SpeechAnalysis: Codable {
         var goodPhrases: [String]
         var improvements: [Passage]
     }
+    /// Does the point come across?
+    struct Clarity: Codable {
+        var verdict: String
+        var takeaway: String              // what a listener would repeat afterwards
+        var unclearPassages: [Passage]
+        var tips: [String]
+    }
+    /// Is the storyline engaging for the listener?
+    struct Engagement: Codable {
+        var assessment: String
+        var hook: String
+        var strongMoments: [String]
+        var flatPassages: [Passage]
+        var tips: [String]
+    }
+    /// Confidence in wording, voice and presence.
+    struct Confidence: Codable {
+        var assessment: String
+        var wording: [Passage]            // hedges / tentative phrasing → assertive rewrite
+        var voice: String
+        var voiceTips: [String]
+        var presence: String
+        var tips: [String]
+    }
 
     var overallSummary: String
     var scores: Scores
@@ -91,6 +135,10 @@ struct SpeechAnalysis: Codable {
     var grammarian: Grammarian
     var bodyLanguage: String
     var exerciseForTomorrow: String
+    var suggestedTitle: String? = nil
+    var clarity: Clarity? = nil
+    var engagement: Engagement? = nil
+    var confidence: Confidence? = nil
 }
 
 // MARK: - Session (persisted with SwiftData; media lives in Documents/Sessions/<id>/)
@@ -103,6 +151,7 @@ enum SessionStatus: String, Codable {
 final class Session {
     @Attribute(.unique) var id: UUID
     var createdAt: Date
+    var title: String = ""
     var topic: String
     var durationSec: Double
     var statusRaw: String
@@ -111,9 +160,10 @@ final class Session {
     var metricsData: Data?
     var analysisData: Data?
 
-    init(id: UUID = UUID(), createdAt: Date = .now, topic: String, durationSec: Double) {
+    init(id: UUID = UUID(), createdAt: Date = .now, title: String = "", topic: String, durationSec: Double) {
         self.id = id
         self.createdAt = createdAt
+        self.title = title
         self.topic = topic
         self.durationSec = durationSec
         self.statusRaw = SessionStatus.saved.rawValue
@@ -135,6 +185,13 @@ final class Session {
     var analysis: SpeechAnalysis? {
         get { analysisData.flatMap { try? JSONDecoder().decode(SpeechAnalysis.self, from: $0) } }
         set { analysisData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    /// Title shown in lists: your own title, else the topic, else Claude's suggestion.
+    var displayTitle: String {
+        if !title.trimmingCharacters(in: .whitespaces).isEmpty { return title }
+        if !topic.trimmingCharacters(in: .whitespaces).isEmpty { return topic }
+        return analysis?.suggestedTitle ?? "Untitled speech"
     }
 
     var isProcessing: Bool { status == .transcribing || status == .analyzing }

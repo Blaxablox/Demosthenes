@@ -19,7 +19,7 @@ enum DemoData {
             let src = URL(fileURLWithPath: args[i + 1])
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
             if (try? FileManager.default.copyItem(at: src, to: tmp)) != nil {
-                Task { _ = try? await Processor.saveRecording(tempURL: tmp, topic: "Imported test speech", context: context) }
+                Task { _ = try? await Processor.saveRecording(tempURL: tmp, title: "Imported test speech", topic: "", context: context) }
             }
         }
     }

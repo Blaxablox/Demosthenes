@@ -10,6 +10,9 @@ enum TrackedMetric: String, CaseIterable, Identifiable {
     case vocabulary = "Vocabulary richness"
     case structure = "Structure score"
     case clarity = "Clarity score"
+    case engagement = "Engagement score"
+    case confidence = "Confidence score"
+    case pitchVariety = "Pitch variety (semitones)"
     case conciseness = "Conciseness score"
     case delivery = "Delivery score"
     case duration = "Duration (minutes)"
@@ -24,7 +27,8 @@ enum TrackedMetric: String, CaseIterable, Identifiable {
         case .fillers: return 0...2
         case .pace: return 130...160
         case .duration: return 3...5
-        case .overall, .structure, .clarity, .conciseness, .delivery: return 8...10
+        case .overall, .structure, .clarity, .engagement, .confidence, .conciseness, .delivery: return 8...10
+        case .pitchVariety: return 3...5
         default: return nil
         }
     }
@@ -39,6 +43,9 @@ enum TrackedMetric: String, CaseIterable, Identifiable {
         case .vocabulary: return m?.lexicalDiversity
         case .structure: return a.map { Double($0.scores.structure) }
         case .clarity: return a.map { Double($0.scores.clarity) }
+        case .engagement: return a?.scores.engagement.map(Double.init)
+        case .confidence: return a?.scores.confidence.map(Double.init)
+        case .pitchVariety: return m?.voice?.pitchVariationSemitones
         case .conciseness: return a.map { Double($0.scores.conciseness) }
         case .delivery: return a.map { Double($0.scores.delivery) }
         case .duration: return s.durationSec / 60
@@ -48,7 +55,7 @@ enum TrackedMetric: String, CaseIterable, Identifiable {
     func format(_ v: Double) -> String {
         switch self {
         case .vocabulary: return String(format: "%.2f", v)
-        case .fillers, .pauses, .duration: return String(format: "%.1f", v)
+        case .fillers, .pauses, .duration, .pitchVariety: return String(format: "%.1f", v)
         default: return String(format: "%.0f", v)
         }
     }
